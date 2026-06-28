@@ -195,7 +195,7 @@ sudo systemctl enable --now ptp4l phc2sys
 
 ## Troubleshooting
 
-- **`ptp4l` fails with "hardware timestamping not supported"**: either the NIC lacks PTP hardware (check `ethtool -T`), or the kernel driver doesn't wire it up. For i.MX 8M Mini specifically, the `fec` driver historically had PTP quirks; the ENET_QOS path in recent kernels is the good one. Mainline 6.1+ is recommended.
+- **`ptp4l` fails with "hardware timestamping not supported"**: either the NIC lacks PTP hardware (check `ethtool -T`), or the kernel driver doesn't wire it up. For i.MX 8M Mini specifically, the PHC is provided by the `fec` driver (the Mini has no ENET_QOS); older kernels had FEC PTP quirks, so mainline 6.1+ is recommended.
 - **Sync jumps around by ~1 ms periodically**: something else on the host is slewing the clock. Disable NTP (`systemctl disable chronyd systemd-timesyncd`) when running `phc2sys` — the two will fight.
 - **Master elected on the wrong host**: check BMCA priorities. Lowest `priority1/priority2` wins; make sure the intended master has the smallest values.
 - **Works on a cable, fails through a switch**: the switch is dropping PTP. Consumer switches often mangle timestamps (non-transparent). Use a PTP-aware switch (Cisco, NETGEAR with PTP profile, Ruckus, or any AVB-capable switch) for serious measurements.

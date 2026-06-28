@@ -84,7 +84,7 @@ See [`docs/design.md`](docs/design.md) for the detailed milestone plan and archi
 | Tier | Hardware | Target cost | Primary use |
 |------|----------|------------:|-------------|
 | 1 | Raspberry Pi 4/5 + USB DAC | ~$80 | Listening room, development, home hi-fi |
-| 2 | NXP i.MX 8M Mini / Marvell ClearFog / BeagleBone AI-64 | $150–$300 | Hardware-PTP deployments, Milan interop |
+| 2 | NXP i.MX 8M Plus / Marvell ClearFog CN913x / BeagleBone AI-64 | $150–$300 | Hardware-PTP deployments, Milan interop |
 | 3 | NXP MIMXRT1170 MCU | $200 eval, sub-$50 BOM | Embedded product-grade streamers |
 
 All three run the same protocol.
