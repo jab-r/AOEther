@@ -79,7 +79,7 @@ Linux SBC with hardware PTP timestamping and TSN-capable Ethernet, $120–$400. 
 
 Candidates:
 
-- **NXP i.MX 8M Mini SOM + carrier** (~$150–$200): hardware PTP via ENET_QOS, USB-A host ports for DACs, mainline kernel support. Probably the cleanest choice.
+- **NXP i.MX 8M Mini SOM + carrier** (~$150–$200): hardware PTP via the FEC/ENET integrated IEEE 1588 timer — the Mini has a single FEC Gigabit MAC and **no ENET_QOS**, and the PHC is exposed in mainline by the `fec` driver; USB-A host ports for DACs. A clean, low-cost gPTP host, but AVB-class only (802.1Qav) and **not** a TSN part — for 802.1Qbv time-aware scheduling (and M11 Path C) use the i.MX 8M Plus.
 - **NXP i.MX 8M Plus SOM** (~$250): same plus a second TSN-capable 1 GbE port (useful for redundancy in M8).
 - **Marvell ClearFog CN913x** (~$230): hardware PTP via the `mvpp2` / CP110 MAC (mainline PHC), strong Ethernet stack. USB-A host ports available; no USB device-mode issues to worry about because we don't use it in Topology B. Note: the cheaper ClearFog **Base** (Armada 38x, `mvneta`) does **not** have mainline hardware PTP — that MAC has no PHC, so `ptp4l` falls back to software timestamping (~tens of µs); it is a software-sync host only, not a Tier-2 hardware-PTP option.
 - **BeagleBone AI-64** (~$200, TI AM6548): hardware PTP, mainline support, community-friendly.

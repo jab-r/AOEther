@@ -10,7 +10,7 @@ Tier 1 (Raspberry Pi) works fine for single-receiver listening but can't do hard
 
 Chosen as the reference because it has the cleanest Linux story for hardware PTP:
 
-- **ENET_QOS** MAC with IEEE 1588v2 hardware timestamping built in.
+- **FEC/ENET** Gigabit MAC with IEEE 1588 hardware timestamping built in — the Mini's PHC comes from the FEC's own 1588 timer (exposed by the mainline `fec` driver); the Mini has no ENET_QOS.
 - **Mainline kernel support** for the Ethernet MAC, clocks, and USB host — no vendor fork required, though the vendor BSP is often more polished for initial bring-up.
 - **USB 2.0 HS host ports** exposed on most carrier boards. UAC2 DACs work with stock `snd_usb_audio`.
 - **SoM + carrier** form factor from ~$150 (Kontron/Phytec/CompuLab/Variscite SoMs on evaluation carriers).
@@ -18,7 +18,7 @@ Chosen as the reference because it has the cleanest Linux story for hardware PTP
 Any of the following should also work and are secondary targets once the i.MX 8M Mini path is proven:
 
 - **NXP i.MX 8M Plus** SoM — same stack plus a second TSN-capable 1 GbE port; useful for M8 redundancy.
-- **Marvell ClearFog Base** — `mvneta` Ethernet driver, hardware PTP.
+- **Marvell ClearFog CN913x** — `mvpp2` / CP110 Ethernet driver with a mainline PHC (hardware PTP); the cheaper ClearFog **Base** (`mvneta`) has **no** mainline hardware PTP.
 - **TI AM6548 (BeagleBone AI-64)** — mainline support, community-friendly, hardware PTP via the `am65-cpsw` driver.
 
 ## Hardware checklist
@@ -128,7 +128,7 @@ None of those land in this PR; they wait for hardware validation.
 ## References
 
 - [linuxptp project](https://linuxptp.sourceforge.net/) — `ptp4l`, `phc2sys`, `pmc`.
-- NXP i.MX 8M Mini reference manual — ENET_QOS chapter for PTP registers and timestamp capture semantics.
+- NXP i.MX 8M Mini reference manual — ENET (FEC) chapter for the 1588 PTP registers and timestamp capture semantics.
 - IEEE 802.1AS-2020 — gPTP profile.
 - IEEE 1588-2019 — the broader PTPv2 spec.
 - `Documentation/networking/timestamping.rst` in the Linux kernel tree — how `SO_TIMESTAMPING` surfaces hardware timestamps to userspace.
