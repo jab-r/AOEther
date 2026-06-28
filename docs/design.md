@@ -387,7 +387,7 @@ See the detailed M1 plan below.
 M3 is split into two sub-phases because it's mostly hardware work:
 
 **Phase A — docs-ready (can land without hardware):**
-- `docs/tier2-bringup.md` — reference platform choice (i.MX 8M Mini), OS choice (Debian 12 arm64 or Yocto), kernel/driver confirmation steps, first-boot checks that exercise the existing M1/M2 receiver on Tier 2 without PTP.
+- `docs/tier2-bringup.md` — reference platform choice (i.MX 8M Plus), OS choice (Debian 12 arm64 or Yocto), kernel/driver confirmation steps, first-boot checks that exercise the existing M1/M2 receiver on Tier 2 without PTP.
 - `docs/ptp-setup.md` — ptp4l + phc2sys configuration for gPTP (802.1AS) and PTPv2-default profiles; validation against a reference; systemd units for persistent operation; software-fallback mode for Tier 1.
 - No code changes. M1/M2 already runs on Tier 2 as a plain arm64 Debian application — that's a nice property of the Topology B choice.
 
@@ -809,7 +809,7 @@ sudo ./build/receiver --iface eth0 --dac hw:CARD=Dragonfly,DEV=0
 
 **Both topologies eventually, or Topology B only?** Plan: both. Topology A as post-M8 future work (Appendix C). Topology B alone misses DAW integration use cases that Milan serves well.
 
-**Which Tier 2 platform for first bring-up?** Probably i.MX 8M Mini. Decide at M3 kickoff.
+**Which Tier 2 platform for first bring-up?** i.MX 8M Plus — it carries the ENET_QOS (TSN) MAC and on-die SAI / audio PLLs, so the same board serves Tier 2 bring-up and the M11 Path C reference. The cheaper FEC-only i.MX 8M Mini remains a valid plain hardware-PTP receiver host.
 
 **Discovery: AVDECC vs mDNS-SD vs SAP?** All three eventually. AVDECC for Milan (Mode 2, M7), mDNS-SD for simple home IP use (Mode 3, M7), SAP for AES67 interop (Mode 4, M9).
 
@@ -880,7 +880,7 @@ This work is post-M8 future work but could be an early stretch goal if a contrib
 | Risk | Likelihood | Impact | Mitigation |
 |------|-----------|--------|------------|
 | DAC-specific quirks in `snd_usb_audio` don't cover some target DACs | Medium | Medium | Maintain a "tested DAC list" per milestone; contribute quirk entries upstream when needed |
-| Tier 2 hardware bring-up takes longer than estimated | High | Medium | Pick one platform (i.MX 8M Mini) and commit; defer others |
+| Tier 2 hardware bring-up takes longer than estimated | High | Medium | Pick one platform (i.MX 8M Plus) and commit; defer others |
 | Native DSD1024/2048 not supported by current ALSA DSD format codes | Medium | Low | Investigate during M6; propose ALSA patch if needed; MCU tier unaffected |
 | Milan AVDECC interop edge cases discovered late | Medium | High | Read Milan spec during M2; engage Avnu Alliance early; attend a plugfest as observer |
 | MCU USB host stack performance limits for DSD2048 multichannel | Medium | Low | DSD2048 multichannel is already gigabit-bound; document supported DAC/channel combos per tier |

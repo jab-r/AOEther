@@ -6,24 +6,25 @@ Tier 1 (Raspberry Pi) works fine for single-receiver listening but can't do hard
 
 **Status:** This doc is ahead of the code. The existing receiver binary runs on any arm64 Debian/Ubuntu with `libasound2`, so the userspace side is straightforward. The harder pieces — hardware PTP integration, multi-receiver phase alignment — arrive in follow-up work once someone has the board in hand. See the "What still needs code" section at the bottom.
 
-## Reference platform: NXP i.MX 8M Mini
+## Reference platform: NXP i.MX 8M Plus
 
-Chosen as the reference because it has the cleanest Linux story for hardware PTP:
+Chosen as the reference because it pairs a clean mainline hardware-PTP story with on-die TSN and audio, and it is the same part used for the M11 Path C reference endpoint (see `docs/design.md` §M11), so one board serves both Tier 2 bring-up and Path C:
 
-- **FEC/ENET** Gigabit MAC with IEEE 1588 hardware timestamping built in — the Mini's PHC comes from the FEC's own 1588 timer (exposed by the mainline `fec` driver); the Mini has no ENET_QOS.
-- **Mainline kernel support** for the Ethernet MAC, clocks, and USB host — no vendor fork required, though the vendor BSP is often more polished for initial bring-up.
+- **ENET_QOS** MAC with IEEE 1588 hardware timestamping **and TSN** (802.1Qav credit-based shaper, 802.1Qbv time-aware shaping), exposed in mainline by the `stmmac` / `dwmac-imx` PHC; plus a second legacy **FEC** GbE, so the part is dual-MAC (useful for M8 redundancy).
+- **On-die SAI + fractional-N audio PLLs** — the basis for the M11 PHC-slaved audio clock, so the same board can grow from a USB-DAC Tier 2 host into the M11 I2S Path C endpoint.
+- **Mainline kernel support** for the Ethernet MACs, clocks, and USB host — no vendor fork required for Tier 2 (NXP's GenAVB stack is needed only for the M11 hardware media-clock-recovery loop, not for plain receive).
 - **USB 2.0 HS host ports** exposed on most carrier boards. UAC2 DACs work with stock `snd_usb_audio`.
-- **SoM + carrier** form factor from ~$150 (Kontron/Phytec/CompuLab/Variscite SoMs on evaluation carriers).
+- **SoM + carrier** form factor (Variscite DART-MX8M-PLUS / VAR-SOM-MX8M-PLUS, Toradex Verdin iMX8M Plus, PHYTEC phyCORE-i.MX 8M Plus, SolidRun, or the NXP 8MPLUSLPD4-EVK).
 
-Any of the following should also work and are secondary targets once the i.MX 8M Mini path is proven:
+Any of the following should also work and are secondary targets once the i.MX 8M Plus path is proven:
 
-- **NXP i.MX 8M Plus** SoM — same stack plus a second TSN-capable 1 GbE port; useful for M8 redundancy.
+- **NXP i.MX 8M Mini** — cheaper, FEC-only gPTP host (PHC via the mainline `fec` driver), but **no ENET_QOS/TSN** and no on-die path for a PHC-slaved audio clock; fine for a plain hardware-PTP USB-DAC receiver, not for TSN or M11 Path C.
 - **Marvell ClearFog CN913x** — `mvpp2` / CP110 Ethernet driver with a mainline PHC (hardware PTP); the cheaper ClearFog **Base** (`mvneta`) has **no** mainline hardware PTP.
 - **TI AM6548 (BeagleBone AI-64)** — mainline support, community-friendly, hardware PTP via the `am65-cpsw` driver.
 
 ## Hardware checklist
 
-- SoM with i.MX 8M Mini (Kontron pITX-SMARC-SXAL, Phytec phyBOARD-Polis, Variscite DART-MX8M-MINI on eval carrier, or NXP EVK).
+- SoM with i.MX 8M Plus (Variscite DART-MX8M-PLUS / VAR-SOM-MX8M-PLUS, Toradex Verdin iMX8M Plus, PHYTEC phyCORE-i.MX 8M Plus, or the NXP 8MPLUSLPD4-EVK).
 - USB-A host port (most carriers break out at least one).
 - Ethernet cable to a wired switch — **not** to WiFi, PTP over WiFi doesn't work.
 - A USB DAC for playback.
@@ -47,7 +48,7 @@ cd AOEther
 make
 ```
 
-Debian 12 ships a 6.1-series kernel with mainline i.MX 8M Mini Ethernet and PTP support. Confirm with:
+Debian 12 ships a 6.1-series kernel with mainline i.MX 8M Plus Ethernet (ENET_QOS via `dwmac-imx`, plus the legacy FEC) and PTP support. Confirm with:
 
 ```sh
 uname -r      # expect 6.1.x or newer
@@ -128,7 +129,7 @@ None of those land in this PR; they wait for hardware validation.
 ## References
 
 - [linuxptp project](https://linuxptp.sourceforge.net/) — `ptp4l`, `phc2sys`, `pmc`.
-- NXP i.MX 8M Mini reference manual — ENET (FEC) chapter for the 1588 PTP registers and timestamp capture semantics.
+- NXP i.MX 8M Plus reference manual — ENET_QOS chapter for the TSN + 1588 PTP registers and timestamp capture semantics (and the ENET/FEC chapter for the legacy port).
 - IEEE 802.1AS-2020 — gPTP profile.
 - IEEE 1588-2019 — the broader PTPv2 spec.
 - `Documentation/networking/timestamping.rst` in the Linux kernel tree — how `SO_TIMESTAMPING` surfaces hardware timestamps to userspace.
