@@ -393,7 +393,7 @@ M3 is split into two sub-phases because it's mostly hardware work:
 
 **Phase B — hardware-required (lands after someone has a Tier 2 board running ptp4l):**
 - **[shipped for AVTP]** Talker `--ptp` + `--presentation-time-offset-ms`. With `--ptp` the talker reads `CLOCK_TAI` once per stream (an anchor) and stamps the AAF `avtp_timestamp = low32(anchor_ns + offset_ns + sample_index·1e9/rate)`; default path unchanged. (PHC device selection folds into `phc2sys` / `CLOCK_TAI`.)
-- **[shipped for AVTP]** Receiver `--presentation-time` scheduling. A one-shot integer-frame phase prime inserts leading silence so the designated sample presents at its `avtp_timestamp` instant (Mode B); Mode C carries the rate thereafter. No resampler.
+- **[shipped for AVTP]** Receiver `--presentation-time` scheduling. A one-shot phase prime disables ALSA autostart and holds the first audio in the prepared ring, then triggers `snd_pcm_start()` at the `avtp_timestamp` instant via `clock_nanosleep(CLOCK_TAI, TIMER_ABSTIME)` so the designated sample presents on time (Mode B); Mode C carries the rate thereafter. Integer-frame aligned (±1-sample floor); no resampler.
 - Statistics on presentation-time arrival jitter for debugging.
 - Measured two-receiver phase alignment on a wired gigabit LAN with a scope; target < 10 µs skew.
 
