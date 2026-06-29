@@ -24,7 +24,7 @@ Any of the following should also work and are secondary targets once the i.MX 8M
 
 ## Hardware checklist
 
-- SoM with i.MX 8M Plus (Variscite DART-MX8M-PLUS / VAR-SOM-MX8M-PLUS, Toradex Verdin iMX8M Plus, PHYTEC phyCORE-i.MX 8M Plus, or the NXP 8MPLUSLPD4-EVK).
+- An i.MX 8M Plus SoM + carrier (see the reference-platform SoM list above) or the NXP 8MPLUSLPD4-EVK.
 - USB-A host port (most carriers break out at least one).
 - Ethernet cable to a wired switch — **not** to WiFi, PTP over WiFi doesn't work.
 - A USB DAC for playback.
@@ -48,7 +48,7 @@ cd AOEther
 make
 ```
 
-Debian 12 ships a 6.1-series kernel with mainline i.MX 8M Plus Ethernet (ENET_QOS via `dwmac-imx`, plus the legacy FEC) and PTP support. Confirm with:
+Debian 12 ships a 6.1-series kernel with mainline i.MX 8M Plus Ethernet (ENET_QOS via `dwmac-imx`, plus the legacy FEC) and PTP support. The Plus is dual-MAC: the TSN + IEEE 1588 PHC lives on the **ENET_QOS** netdev, so run the PTP checks and `--iface` against it — confirm which device that is with `ethtool -i <iface>` (driver `dwmac-imx` / `stmmac`, not `fec`); enumeration is device-tree-dependent and `eth0` is often the FEC on the EVK. Confirm with:
 
 ```sh
 uname -r      # expect 6.1.x or newer
