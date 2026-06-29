@@ -269,11 +269,11 @@ DSD streams continue to use Mode 1 / Mode 3; AAF doesn't carry DSD.
 | 8 | sv | 1 | `1` (stream_id valid) |
 | 9 | version | 3 | `0` (AVTPv0) |
 | 12 | mr | 1 | media reset; toggled on stream restart, `0` otherwise |
-| 15 | tv | 1 | `1` if `avtp_timestamp` is valid; `0` until M3 PTP lands |
+| 15 | tv | 1 | `1` if `avtp_timestamp` is valid; set when the talker runs `--ptp` (CLOCK_TAI via phc2sys), else `0` |
 | 16 | sequence_num | 8 | per-stream packet counter, wraps at 256 |
 | 31 | tu | 1 | timestamp uncertain; `0` for valid, `1` while gPTP is unlocked |
 | 32 | stream_id | 64 | AOEther mints `(src_mac << 16) | stream_id` until M7 |
-| 96 | avtp_timestamp | 32 | gPTP nanoseconds, low 32 bits; `0` when `tv=0` |
+| 96 | avtp_timestamp | 32 | gPTP/TAI nanoseconds (low 32 bits) = presentation time of the first sample; `0` when `tv=0` |
 | 128 | format | 8 | `0x03` (INT_24) for our s24 PCM; `0x04` INT_16, `0x02` INT_32, `0x01` FLOAT_32 also defined by spec |
 | 136 | nsr | 4 | sample-rate code (Table below) |
 | 144 | channels_per_frame | 10 | 1..1023 |

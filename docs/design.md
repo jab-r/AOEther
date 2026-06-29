@@ -392,8 +392,8 @@ M3 is split into two sub-phases because it's mostly hardware work:
 - No code changes. M1/M2 already runs on Tier 2 as a plain arm64 Debian application — that's a nice property of the Topology B choice.
 
 **Phase B — hardware-required (lands after someone has a Tier 2 board running ptp4l):**
-- Talker `--ptp-clock` / `--presentation-time-offset-ms` flags. When set, `clock_gettime(CLOCK_TAI)` on each emission, stamp `presentation_time = low32(tai_ns + offset_ns)`. Default path unchanged.
-- Receiver `presentation_time`-aware scheduling. Compute target playback time; arrange `snd_pcm_writei()` to hit that target within ALSA's achievable resolution.
+- **[shipped for AVTP]** Talker `--ptp` + `--presentation-time-offset-ms`. With `--ptp` the talker reads `CLOCK_TAI` once per stream (an anchor) and stamps the AAF `avtp_timestamp = low32(anchor_ns + offset_ns + sample_index·1e9/rate)`; default path unchanged. (PHC device selection folds into `phc2sys` / `CLOCK_TAI`.)
+- **[shipped for AVTP]** Receiver `--presentation-time` scheduling. A one-shot integer-frame phase prime inserts leading silence so the designated sample presents at its `avtp_timestamp` instant (Mode B); Mode C carries the rate thereafter. No resampler.
 - Statistics on presentation-time arrival jitter for debugging.
 - Measured two-receiver phase alignment on a wired gigabit LAN with a scope; target < 10 µs skew.
 
@@ -436,7 +436,7 @@ M3 is split into two sub-phases because it's mostly hardware work:
 **Out of scope (deferred to M7):**
 - AVDECC entity model (ATDECC over IEEE 1722.1) — required for Milan controllers like Hive to *discover* the stream automatically. Without it, listener-side stream ID and talker MAC must be configured manually.
 - MSRP / SRP stream reservation. AOEther emits at line rate without per-class shaping; works on quiet wires and TSN-class switches that accept best-effort AAF traffic.
-- gPTP-disciplined `avtp_timestamp`. M5 emits `tv=0` and `avtp_timestamp=0`. Listeners that require a valid presentation time will reject; many do not. Real PTP integration arrives in M3 Phase B (hardware) and is wired into the AVTP timestamp here in M7.
+- gPTP-disciplined `avtp_timestamp`. Base M5 emits `tv=0` / `avtp_timestamp=0`; with `--ptp` (CLOCK_TAI disciplined by `phc2sys`) the talker now stamps a real presentation time (`tv=1`) projected from a single per-stream TAI anchor, and the receiver can phase-align playout to it with `--presentation-time` (Mode B). This is the M3 Phase B / Milan-grade timing work, landed for the AVTP path; AVDECC-negotiated stream setup remains M7.
 
 **Key risks:** Milan listeners vary in strictness about AVDECC pre-negotiation. Without M7's AVDECC support, some won't accept AOEther's stream regardless of how correct the AAF bits are. The recipe doc calls this out and recommends Hive's "manual stream connection" workflow for testing.
 

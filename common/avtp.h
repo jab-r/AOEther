@@ -70,7 +70,8 @@ int avtp_aaf_hz_from_nsr(uint8_t nsr, int *rate_hz);
 /* Build an AVTP-AAF header in network byte order.
  *
  * - sv is implicitly 1, version 0, mr 0, tu 0 (typical Milan listener PCM).
- * - tv is 1 iff avtp_timestamp != 0 (no PTP on M5 yet → pass 0).
+ * - tv (timestamp valid) is passed explicitly: 1 when avtp_timestamp carries
+ *   a gPTP/TAI presentation time, 0 otherwise (e.g. no PTP configured).
  * - sp is 0 (normal — every packet carries a presentation time when tv=1).
  * - evt is 0.
  * - bit_depth is 24 for INT24, 32 for INT32/FLOAT32, 16 for INT16.
@@ -79,6 +80,7 @@ void avtp_aaf_hdr_build(struct avtp_aaf_hdr *h,
                         uint64_t stream_id,
                         uint8_t  seq_num,
                         uint32_t avtp_timestamp,
+                        uint8_t  tv,
                         uint8_t  aaf_format,
                         uint8_t  nsr,
                         uint16_t channels_per_frame,
@@ -92,11 +94,22 @@ int avtp_aaf_hdr_parse(const struct avtp_aaf_hdr *h,
                        uint64_t *stream_id,
                        uint8_t  *seq_num,
                        uint32_t *avtp_timestamp,
+                       uint8_t  *tv,
                        uint8_t  *aaf_format,
                        uint8_t  *nsr,
                        uint16_t *channels_per_frame,
                        uint8_t  *bit_depth,
                        uint16_t *stream_data_length);
+
+/* Project the AAF avtp_timestamp (low 32 bits of gPTP/TAI nanoseconds) for the
+ * first sample of a PDU from a single per-stream anchor, so every multicast
+ * receiver decodes an identical, jitter-free presentation time. */
+uint32_t avtp_aaf_present_stamp(uint64_t anchor_ns, uint64_t sample_index,
+                                int rate_hz, uint64_t offset_ns);
+
+/* Widen a 32-bit avtp_timestamp to full 64-bit TAI nanoseconds near
+ * local_tai_ns, choosing the 2^32-ns (~4.295 s) epoch closest to local. */
+uint64_t avtp_ts_widen(uint32_t ts_low32, uint64_t local_tai_ns);
 
 /* Byte-swap an interleaved buffer of packed 24-bit samples in place.
  * AVTP AAF carries 24-bit samples big-endian; AOEther's source/sink path
