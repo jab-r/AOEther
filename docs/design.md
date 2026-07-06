@@ -623,7 +623,7 @@ Ships in phases:
 
 **Out of scope for M11 (explicit):** Productization, PCB fabrication service, or warranty. Non-reference platforms — contributors can port to TI AM62x / AM64x or to a CN913x-plus-DPLL build, but the singular reference stays the i.MX 8M Plus. USB-DAC-based endpoints — a plain USB DAC reintroduces a free-running crystal and does not satisfy Path C by definition, regardless of transport.
 
-**Status:** [open, community-driven] indefinitely. AOEther core maintenance does not depend on M11 closing; M5 / M9 / M10 are sufficient for Paths A and B on either transport, which cover the realistic commercial-hardware deployment.
+**Status:** [open, community-driven] indefinitely. AOEther core maintenance does not depend on M11 closing; M5 / M9 / M10 are sufficient for Paths A and B on either transport, which cover the realistic commercial-hardware deployment. The builder-facing integration guide — clock chain, mainline-vs-out-of-tree status of each link, device-tree and codec notes — is [`docs/recipe-milan-pathc.md`](recipe-milan-pathc.md).
 
 ### Future work — Topology A (gadget mode), redundancy
 
