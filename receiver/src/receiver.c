@@ -311,6 +311,8 @@ static void usage(const char *prog)
         "                       let the DoP-capable USB DAC handle the marker pattern.\n"
         "                       Use this for DACs that prefer native DSD over DoP-as-PCM.\n"
         "  --latency-us N       ALSA period latency hint (default %d)\n"
+        "  --presentation-time  (avtp) schedule playout to the gPTP avtp_timestamp\n"
+        "                       (Mode B phase alignment; needs CLOCK_TAI via phc2sys)\n"
         "  --no-feedback        do not emit Mode C FEEDBACK frames (diagnostic)\n"
         "  --announce           publish this receiver via mDNS-SD (_aoether._udp)\n"
         "                       so talkers and avahi-browse can discover it\n"
@@ -381,6 +383,7 @@ int main(int argc, char **argv)
     int list_sap_secs = 5;
     const char *sdp_path = NULL;
     int plc_enabled = 1;
+    int present_enabled = 0;       /* M11/Mode B: schedule playout to avtp_timestamp */
     int plc_hold_ms = PLC_DEFAULT_HOLD_MS;
     int plc_ramp_ms = PLC_DEFAULT_RAMP_MS;
     int unwrap_dop = 0;
@@ -404,6 +407,7 @@ int main(int argc, char **argv)
         { "sdp",         required_argument, 0, 1003 },
         { "plc",         required_argument, 0, 1004 },
         { "unwrap-dop",  no_argument,       0, 1005 },
+        { "presentation-time", no_argument,       0, 1006 },
         { "help",        no_argument,       0, 'h' },
         { 0, 0, 0, 0 },
     };
@@ -445,6 +449,7 @@ int main(int argc, char **argv)
             }
             break;
         case 1005: unwrap_dop = 1; break;
+        case 1006: present_enabled = 1; break;
         case 'h': usage(argv[0]); return 0;
         default:  usage(argv[0]); return 2;
         }
@@ -455,6 +460,11 @@ int main(int argc, char **argv)
     }
     if (!list_sap && !dac) {
         usage(argv[0]);
+        return 2;
+    }
+    if (present_enabled && transport != TRANSPORT_AVTP) {
+        fprintf(stderr,
+                "receiver: --presentation-time requires --transport avtp\n");
         return 2;
     }
 
@@ -974,6 +984,23 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    /* M11 / Mode B — when scheduling playout to the gPTP presentation time we
+     * trigger the stream start ourselves at the target instant, so disable ALSA
+     * autostart (raise start_threshold above the buffer). snd_pcm_set_params
+     * left a small autostart threshold; override it here. */
+    if (present_enabled) {
+        snd_pcm_uframes_t buf_sz = 0, per_sz = 0;
+        snd_pcm_sw_params_t *sw;
+        snd_pcm_sw_params_alloca(&sw);
+        if (snd_pcm_get_params(pcm, &buf_sz, &per_sz) != 0 ||
+            snd_pcm_sw_params_current(pcm, sw) != 0 ||
+            snd_pcm_sw_params_set_start_threshold(pcm, sw, buf_sz + 1) != 0 ||
+            snd_pcm_sw_params(pcm, sw) != 0) {
+            fprintf(stderr, "receiver: warning: could not disable ALSA "
+                    "autostart; presentation-time start may be imprecise\n");
+        }
+    }
+
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
 
@@ -1128,6 +1155,7 @@ int main(int argc, char **argv)
     uint64_t last_consumed = 0;
     struct timespec last_fb_ts = { 0, 0 };
     int rate_bootstrapped = 0;
+    int present_primed = 0;        /* M11/Mode B: phase prime done for this stream */
 
     /* Talker address as learned from the first valid data frame. For L2
      * this is a MAC; for IP it's a sockaddr_storage + port. */
@@ -1195,6 +1223,8 @@ int main(int argc, char **argv)
             size_t payload_bytes = 0;
             uint8_t *payload_p = NULL;
             uint32_t seq = 0;
+            uint32_t present_ats = 0;   /* M11/Mode B: this PDU's gPTP timestamp */
+            uint8_t  present_tv = 0;
 
             if (transport == TRANSPORT_RTP) {
                 /* RTP/AES67 path: 12-byte RTP header then L24 big-endian
@@ -1255,14 +1285,16 @@ int main(int argc, char **argv)
                 if ((size_t)n < hdr_off + AVTP_HDR_LEN) { dropped++; goto check_feedback; }
                 const struct avtp_aaf_hdr *ah =
                     (const struct avtp_aaf_hdr *)(buf + hdr_off);
-                uint8_t  af, ans, abd, aseq;
+                uint8_t  af, ans, abd, aseq, atv = 0;
                 uint16_t acpf, asdl;
                 uint64_t asid;
                 uint32_t ats;
-                if (avtp_aaf_hdr_parse(ah, &asid, &aseq, &ats,
+                if (avtp_aaf_hdr_parse(ah, &asid, &aseq, &ats, &atv,
                                        &af, &ans, &acpf, &abd, &asdl) < 0) {
                     dropped++; goto check_feedback;
                 }
+                present_ats = ats;
+                present_tv = atv;
                 if (af != AAF_FORMAT_INT24 ||
                     ans != avtp_nsr_code  ||
                     abd != 24             ||
@@ -1439,6 +1471,7 @@ int main(int argc, char **argv)
                     underruns++;
                     snd_pcm_prepare(pcm);
                     rate_bootstrapped = 0;
+                    present_primed = 0;
                     dsd_leftover_per_ch = 0;
                     memset(last_pcm_sample, 0, sizeof(last_pcm_sample));
                     plc_rampup_remaining = 0;
@@ -1449,6 +1482,7 @@ int main(int argc, char **argv)
                         break;
                     }
                     rate_bootstrapped = 0;
+                    present_primed = 0;
                     dsd_leftover_per_ch = 0;
                     memset(last_pcm_sample, 0, sizeof(last_pcm_sample));
                     plc_rampup_remaining = 0;
@@ -1477,6 +1511,7 @@ int main(int argc, char **argv)
                 underruns++;
                 snd_pcm_prepare(pcm);
                 rate_bootstrapped = 0;
+                present_primed = 0;
                 dsd_leftover_per_ch = 0;  /* drop pending on xrun */
                 memset(last_pcm_sample, 0, sizeof(last_pcm_sample));
                 plc_rampup_remaining = 0;
@@ -1487,12 +1522,47 @@ int main(int argc, char **argv)
                     break;
                 }
                 rate_bootstrapped = 0;
+                present_primed = 0;
                 dsd_leftover_per_ch = 0;
                 memset(last_pcm_sample, 0, sizeof(last_pcm_sample));
                 plc_rampup_remaining = 0;
             } else {
                 rx++;
                 frames_written_total += (uint64_t)w;
+                /* M11 / Mode B — trigger stream start at the gPTP presentation
+                 * instant. Autostart is disabled when --presentation-time is
+                 * set, so the first audio sits in the (PREPARED) ring until we
+                 * snd_pcm_start() here. The wait is a one-shot bounded sleep
+                 * (~the presentation offset), not a per-packet block; after an
+                 * xrun present_primed is cleared so the stream re-starts. */
+                if (present_enabled && transport == TRANSPORT_AVTP &&
+                    !present_primed && w > 0) {
+                    if (present_tv) {
+                        struct timespec nowt;
+                        clock_gettime(CLOCK_TAI, &nowt);
+                        uint64_t now_ns = (uint64_t)nowt.tv_sec * 1000000000ull
+                                        + (uint64_t)nowt.tv_nsec;
+                        uint64_t target_ns = avtp_ts_widen(present_ats, now_ns);
+                        int64_t lead_ns = (int64_t)target_ns - (int64_t)now_ns;
+                        if (lead_ns > 0 && lead_ns <= 1500000000ll) {
+                            struct timespec tgt = {
+                                (time_t)(target_ns / 1000000000ull),
+                                (long)(target_ns % 1000000000ull) };
+                            clock_nanosleep(CLOCK_TAI, TIMER_ABSTIME, &tgt, NULL);
+                        } else {
+                            fprintf(stderr, "receiver: presentation lead "
+                                    "%.3f ms out of range; starting now (is "
+                                    "phc2sys disciplining CLOCK_TAI?)\n",
+                                    lead_ns / 1.0e6);
+                        }
+                    }
+                    int sr = snd_pcm_start(pcm);
+                    if (sr < 0)
+                        fprintf(stderr, "receiver: snd_pcm_start: %s\n",
+                                snd_strerror(sr));
+                    present_primed = 1;
+                    rate_bootstrapped = 0;
+                }
                 /* Capture last-frame per-channel samples for future PLC hold. */
                 if (plc_enabled && !fmt.is_dsd && w > 0) {
                     plc_capture_last_s24_3le(alsa_p, (int)w, channels,

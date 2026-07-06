@@ -358,6 +358,8 @@ static void usage(const char *prog)
         "    --port N                        UDP port, default %d\n"
         "  --transport avtp             IEEE 1722 AAF, Milan interop (Mode 2, M5)\n"
         "    --dest-mac AA:BB:CC:DD:EE:FF    (required; unicast or AVTP multicast)\n"
+        "    --ptp                           stamp gPTP presentation time (CLOCK_TAI)\n"
+        "    --presentation-time-offset-ms N presentation offset, default 2.0 (Milan PTO)\n"
         "  --transport rtp              RTP/AES67 over UDP (Mode 4, M9)\n"
         "    --dest-ip X.Y.Z.W | v6:literal  (required; 239.X.X.X typical)\n"
         "    --port N                        UDP port, default 5004 (AES67)\n"
@@ -486,6 +488,8 @@ int main(int argc, char **argv)
     struct rtp_stream_spec explicit_specs[MAX_RTP_SUBSTREAMS];
     int n_explicit_specs = 0;
     int capture_buffer_ms = 100;   /* ALSA capture ring depth; bounds held-sample cadence. */
+    double presentation_offset_ms = 2.0;  /* M11/Mode B: AVTP gPTP presentation offset (Milan PTO) */
+    int presentation_offset_given = 0;
 
     static const struct option opts[] = {
         { "iface",     required_argument, 0, 'i' },
@@ -511,6 +515,7 @@ int main(int argc, char **argv)
         { "stream",    required_argument, 0, 1008 },
         { "capture-buffer-ms", required_argument, 0, 1009 },
         { "capture-format",    required_argument, 0, 1010 },
+        { "presentation-time-offset-ms", required_argument, 0, 1011 },
         { "help",      no_argument,       0, 'h' },
         { 0, 0, 0, 0 },
     };
@@ -585,6 +590,20 @@ int main(int argc, char **argv)
             }
             break;
         case 1010: capture_format_s = optarg; break;
+        case 1011:
+            presentation_offset_ms = atof(optarg);
+            presentation_offset_given = 1;
+            if (presentation_offset_ms < 0.25 || presentation_offset_ms > 50.0) {
+                fprintf(stderr,
+                        "talker: --presentation-time-offset-ms must be 0.25..50\n");
+                return 2;
+            }
+            if (presentation_offset_ms > 2.0) {
+                fprintf(stderr,
+                        "talker: warning: presentation offset %.2f ms exceeds the "
+                        "Milan class-A PTO (2 ms)\n", presentation_offset_ms);
+            }
+            break;
         case 'h': usage(argv[0]); return 0;
         default:  usage(argv[0]); return 2;
         }
@@ -621,10 +640,20 @@ int main(int argc, char **argv)
                 "talker: --stream only applies to --transport rtp.\n");
         return 2;
     }
-    if ((announce_sap || ptp_enabled || sdp_only) && transport != TRANSPORT_RTP) {
+    if ((announce_sap || sdp_only) && transport != TRANSPORT_RTP) {
         fprintf(stderr,
-                "talker: --announce-sap / --ptp / --sdp-only require "
-                "--transport rtp\n");
+                "talker: --announce-sap / --sdp-only require --transport rtp\n");
+        return 2;
+    }
+    if (ptp_enabled && transport != TRANSPORT_RTP && transport != TRANSPORT_AVTP) {
+        fprintf(stderr,
+                "talker: --ptp requires --transport rtp or avtp\n");
+        return 2;
+    }
+    if (presentation_offset_given && transport != TRANSPORT_AVTP) {
+        fprintf(stderr,
+                "talker: --presentation-time-offset-ms only applies to "
+                "--transport avtp\n");
         return 2;
     }
     if (transport == TRANSPORT_RTP && udp_port == DEFAULT_UDP_PORT) {
@@ -1349,6 +1378,20 @@ int main(int argc, char **argv)
         | (uint64_t)STREAM_ID;
     uint8_t avtp_seq8 = 0;
 
+    /* M11 / Mode B — AVTP presentation-time anchor. With --ptp the talker reads
+     * CLOCK_TAI (phc2sys-disciplined to the gPTP grandmaster) once at the first
+     * emitted sample — NOT at stream setup, so the anchor reflects sample 0's
+     * true media-clock instant and excludes capture/startup latency — then
+     * projects every PDU's avtp_timestamp from it via avtp_aaf_present_stamp(),
+     * so all multicast receivers decode an identical presentation time. Without
+     * --ptp we emit tv=0 (M5 best-effort). Mode C (rate) is unaffected: this
+     * only fills the header field. */
+    const int avtp_present = (transport == TRANSPORT_AVTP && ptp_enabled);
+    const uint64_t avtp_offset_ns = (uint64_t)(presentation_offset_ms * 1.0e6);
+    uint64_t avtp_anchor_ns = 0;
+    uint64_t avtp_sample_index = 0;
+    int avtp_anchored = 0;   /* anchor captured lazily at the first emitted sample */
+
     /* RTP/AES67 state: SSRC is a stable 32-bit random-ish identifier.
      * Mint it from the low 4 bytes of our MAC XOR with our STREAM_ID so
      * it survives talker restarts with the same config. Controllers use
@@ -2033,15 +2076,32 @@ skip_feedback:
                      * Swap in place after the memcpy above. */
                     avtp_swap24_inplace(payload,
                                         (size_t)frag_pc * (size_t)channels);
+                    uint32_t avtp_ts = 0;
+                    uint8_t  avtp_tv = 0;
+                    if (avtp_present) {
+                        if (!avtp_anchored) {
+                            struct timespec ats0;
+                            clock_gettime(CLOCK_TAI, &ats0);
+                            avtp_anchor_ns = (uint64_t)ats0.tv_sec * 1000000000ull
+                                           + (uint64_t)ats0.tv_nsec;
+                            avtp_anchored = 1;
+                        }
+                        avtp_ts = avtp_aaf_present_stamp(avtp_anchor_ns,
+                                                         avtp_sample_index,
+                                                         rate_hz, avtp_offset_ns);
+                        avtp_tv = 1;
+                    }
                     avtp_aaf_hdr_build(avtp_hdr_p,
                                        avtp_stream_id,
                                        avtp_seq8++,
-                                       0,                    /* avtp_timestamp (no PTP yet) */
+                                       avtp_ts,
+                                       avtp_tv,
                                        AAF_FORMAT_INT24,
                                        avtp_nsr_code,
                                        (uint16_t)channels,
                                        24,                   /* bit_depth */
                                        (uint16_t)frag_payload_bytes);
+                    avtp_sample_index += (uint64_t)frag_pc;
                 } else if (transport == TRANSPORT_RTP) {
                     /* M10 Phase A: emit one RTP packet per substream, all
                      * sharing the current rtp_timestamp so a listener that

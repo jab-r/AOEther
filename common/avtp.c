@@ -53,6 +53,7 @@ void avtp_aaf_hdr_build(struct avtp_aaf_hdr *h,
                         uint64_t stream_id,
                         uint8_t  seq_num,
                         uint32_t avtp_timestamp,
+                        uint8_t  tv,
                         uint8_t  aaf_format,
                         uint8_t  nsr,
                         uint16_t channels_per_frame,
@@ -65,7 +66,7 @@ void avtp_aaf_hdr_build(struct avtp_aaf_hdr *h,
                 /* version = 0  → bits 22..20 stay zero */
                 /* mr = 0       → bit 19 zero */
                 /* rsv          → bits 18..17 zero */
-                | ((avtp_timestamp ? 1u : 0u) << 16)  /* tv */
+                | (((uint32_t)(tv ? 1u : 0u)) << 16)  /* tv (explicit) */
                 | ((uint32_t)seq_num      << 8);
                 /* tu = 0 (timestamp not uncertain) */
     h->subtype_data = htonl(sd);
@@ -95,6 +96,7 @@ int avtp_aaf_hdr_parse(const struct avtp_aaf_hdr *h,
                        uint64_t *stream_id,
                        uint8_t  *seq_num,
                        uint32_t *avtp_timestamp,
+                       uint8_t  *tv,
                        uint8_t  *aaf_format,
                        uint8_t  *nsr,
                        uint16_t *channels_per_frame,
@@ -108,6 +110,7 @@ int avtp_aaf_hdr_parse(const struct avtp_aaf_hdr *h,
     if (version != 0) return -1;
 
     if (seq_num) *seq_num = (uint8_t)((sd >> 8) & 0xff);
+    if (tv)      *tv      = (uint8_t)((sd >> 16) & 0x01);
 
     if (stream_id) {
         uint32_t hi, lo;
@@ -127,6 +130,39 @@ int avtp_aaf_hdr_parse(const struct avtp_aaf_hdr *h,
     if (stream_data_length) *stream_data_length = (uint16_t)((pi >> 16) & 0xffff);
 
     return 0;
+}
+
+uint32_t avtp_aaf_present_stamp(uint64_t anchor_ns, uint64_t sample_index,
+                                int rate_hz, uint64_t offset_ns)
+{
+    uint64_t r = (uint64_t)rate_hz;
+    /* Split to avoid overflow on long-lived streams: secs * 1e9 stays small. */
+    uint64_t secs = sample_index / r;
+    uint64_t rem  = sample_index % r;
+    uint64_t ns = anchor_ns + offset_ns
+                + secs * 1000000000ull
+                + (rem * 1000000000ull) / r;
+    return (uint32_t)(ns & 0xffffffffu);
+}
+
+uint64_t avtp_ts_widen(uint32_t ts_low32, uint64_t local_tai_ns)
+{
+    const uint64_t MOD = 1ull << 32;            /* 2^32 ns ~ 4.295 s */
+    uint64_t base = local_tai_ns & ~(MOD - 1u); /* local floored to epoch */
+    uint64_t best = base | (uint64_t)ts_low32;
+    uint64_t bestd = (best > local_tai_ns) ? best - local_tai_ns
+                                           : local_tai_ns - best;
+    if (base >= MOD) {
+        uint64_t c = (base - MOD) | (uint64_t)ts_low32;
+        uint64_t d = (c > local_tai_ns) ? c - local_tai_ns : local_tai_ns - c;
+        if (d < bestd) { bestd = d; best = c; }
+    }
+    {
+        uint64_t c = (base + MOD) | (uint64_t)ts_low32;
+        uint64_t d = (c > local_tai_ns) ? c - local_tai_ns : local_tai_ns - c;
+        if (d < bestd) { bestd = d; best = c; }
+    }
+    return best;
 }
 
 void avtp_swap24_inplace(void *buf, size_t n_samples)
